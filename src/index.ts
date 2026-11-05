@@ -185,6 +185,19 @@ const PROMPT_SECTION_SUBAGENT = 'The task you were given is recorded in the glob
 const BOOT_AT = Date.now()
 
 /**
+ * How many finished tasks `task_list` previews before it summarises instead.
+ *
+ * Finished work is history rather than work in flight, and the library has no
+ * archival, so an unbounded list would grow without limit and spend context on
+ * tasks nobody is going to act on. The tail stays visible because "what did we
+ * just finish" is a real question; the rest is one `all: true` away.
+ */
+const FINISHED_PREVIEW = 5
+
+/** Hard ceiling on `task_list` lines, so a single call cannot flood the context. */
+const LIST_LIMIT = 40
+
+/**
  * Whether a task claims to be running on a job that cannot exist any more. The
  * record does not otherwise say so, and a later session would read `running` as
  * "work is in flight" when nothing is.
@@ -1001,19 +1014,34 @@ export function apply(ctx: Context, config: Config): void {
 
   registerTool(defineTool({
     name: 'task_list',
-    description: 'List every task in the global task library as one triage line each: `- [status] title (id[, job=...]) — next: ...`. Read it before creating entries so you do not duplicate one, whenever the state may have moved (the user, another session, or a subagent can all change it), and when you pick up work recorded earlier. Then call `task_get` for the one task you are about to work on: the list is deliberately short, and the full record lives there.',
-    parameters: {},
+    description: 'List the global task library as one triage line each: `- [status] title (id[, job=...]) — next: ...`. Every unfinished task is listed; finished ones are capped to the most recent few so the list stays readable as the library ages, with a trailing line saying how many were withheld. Read it before creating entries so you do not duplicate one, whenever the state may have moved (the user, another session, or a subagent can all change it), and when you pick up work recorded earlier. Then call `task_get` for the one task you are about to work on: the list is deliberately short, and the full record lives there.',
+    parameters: {
+      all: { type: 'boolean', description: 'Include every finished task, not just the most recent few.' },
+      limit: { type: 'number', description: 'Maximum lines to return (default 40). Ignored when `all` is false and the default already fits.' },
+    },
     output: textOutput(),
-    async execute() {
+    async execute(args) {
       const rows = await listTasks(await tasksPromise)
       if (rows.length === 0) return { text: '(no tasks)' }
-      return {
-        text: rows.map((r) => {
-          const next = r.nextStep === '' ? '' : ` — next: ${r.nextStep}`
-          const job = r.jobId === null ? '' : `, job=${r.jobId}${jobLinkStale(r) ? ' [expired]' : ''}`
-          return `- [${r.status}] ${r.title} (${r.id}${job})${next}`
-        }).join('\n'),
+      const line = (r: TaskRow): string => {
+        const next = r.nextStep === '' ? '' : ` — next: ${r.nextStep}`
+        const job = r.jobId === null ? '' : `, job=${r.jobId}${jobLinkStale(r) ? ' [expired]' : ''}`
+        return `- [${r.status}] ${r.title} (${r.id}${job})${next}`
       }
+      const unfinished = rows.filter((r) => r.status !== 'done')
+      const finished = rows.filter((r) => r.status === 'done')
+      // Finished tasks are history, not work in flight: keep the tail visible so
+      // "what did we just finish" stays answerable, and withhold the rest behind
+      // a count instead of spending context on an unbounded archive.
+      const shownFinished = args.all === true ? finished : finished.slice(-FINISHED_PREVIEW)
+      const withheld = finished.length - shownFinished.length
+      const shown = new Set([...unfinished, ...shownFinished].map((r) => r.id))
+      const lines = rows.filter((r) => shown.has(r.id)).map(line)
+      const limit = args.limit !== undefined && args.limit > 0 ? Math.floor(args.limit) : LIST_LIMIT
+      const trimmed = lines.length > limit ? lines.slice(0, limit) : lines
+      if (lines.length > limit) trimmed.push(`… ${lines.length - limit} more line(s) withheld by the ${limit}-line limit; raise \`limit\` to see them.`)
+      if (withheld > 0) trimmed.push(`… ${withheld} finished task(s) not listed; pass \`all: true\` to include them.`)
+      return { text: trimmed.join('\n') }
     },
   }))
 

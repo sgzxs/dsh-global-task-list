@@ -215,10 +215,43 @@
 .list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+/* One row's slot. The row's spacing lives here rather than in the list's `gap`
+   because the archive motion collapses this element: a gap would survive the
+   collapse and leave a hole where the card used to be. Folding the slot's height
+   to zero is also what lets the cards below glide up instead of jumping — the
+   browser reflows them continuously, so no FLIP measurement pass is needed. */
+.slot {
+  display: grid;
+  grid-template-rows: 1fr;
+  padding-bottom: 8px;
+  transition:
+    grid-template-rows var(--ds-transition-duration) var(--ds-ease-in-out),
+    padding-bottom var(--ds-transition-duration) var(--ds-ease-in-out),
+    opacity var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+
+.slot:last-child {
+  padding-bottom: 0;
+}
+
+/* The fold itself: the card sinks a little as its space closes, so the motion
+   reads as "put away" rather than "vanished". Clipping stops the shrinking card
+   from overlapping the ones sliding up beneath it. */
+.slot[data-archiving='true'] {
+  grid-template-rows: 0fr;
+  padding-bottom: 0;
+  opacity: 0;
+}
+
+.slot[data-archiving='true'] > .card {
+  overflow: hidden;
+  transform: translateY(6px) scale(0.985);
+  transition: transform var(--ds-transition-duration) var(--ds-ease-in-out);
 }
 
 /* ---- task card ---- */
@@ -333,6 +366,7 @@
 }
 
 .dot {
+  position: relative;
   width: 8px;
   height: 8px;
   border-radius: 50%;
@@ -348,6 +382,62 @@
 .dotBlocked { background: var(--task-status-blocked); }
 .dotFailed { background: var(--task-status-failed); }
 .dotNeutral { background: var(--dsw-alias-label-tertiary); }
+
+/* ---- the finish sequence ----
+   A task that just became done says so before it leaves the active list. Without
+   this the status flip silently reorders the panel, and the one moment a reader
+   most wants acknowledged is the one the panel skips.
+
+   Three movements, all on the same 620ms beat the component's timers use (see
+   FINISH_HOLD_MS):
+     1. the dot blooms and settles into the success colour;
+     2. a thin ring expands out of it and dissolves, like the task letting go;
+     3. a soft success wash crosses the card once and clears.
+   Layout is never touched — the dot scales inside its own box — so the title does
+   not twitch while the card says "done". */
+.card[data-finishing='true'] {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 55%, var(--dsw-alias-settings-card-stroke));
+  animation: dsh-task-finish-wash 620ms var(--ds-ease-in-out) both;
+}
+
+.card[data-finishing='true'] .dot {
+  background: var(--task-status-done);
+  animation: dsh-task-finish-bloom 620ms var(--ds-ease-in-out) both;
+}
+
+.card[data-finishing='true'] .dot::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border: 1.5px solid var(--dsw-alias-state-success-primary);
+  border-radius: 50%;
+  corner-shape: round;
+  animation: dsh-task-finish-ring 620ms var(--ds-ease-in-out) both;
+}
+
+@keyframes dsh-task-finish-wash {
+  0% { background: var(--dsw-alias-settings-card-fill); }
+  22% { background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, var(--dsw-alias-settings-card-fill)); }
+  100% { background: var(--dsw-alias-settings-card-fill); }
+}
+
+@keyframes dsh-task-finish-bloom {
+  0% { transform: scale(1); }
+  28% { transform: scale(1.45); }
+  100% { transform: scale(1); }
+}
+
+@keyframes dsh-task-finish-ring {
+  0% { opacity: 0; transform: scale(0.5); }
+  25% { opacity: 0.9; }
+  100% { opacity: 0; transform: scale(2.4); }
+}
+
+/* The live card earns a little more presence than the rest: a brand-coloured
+   edge drawn with an inset shadow, so it cannot shift the layout by a pixel. */
+.card[data-status='running'] {
+  box-shadow: inset 2px 0 0 0 var(--task-status-running);
+}
 
 .taskTitle {
   flex: 1;
@@ -903,6 +993,90 @@
    panel does not rise or retract (TaskUiPanel skips both), the detail snaps
    open, and a card appears in place. The delete fade survives, because the row
    lingers for the removal timer and would otherwise look stuck. */
+/* ---- finished shelf ----
+   Completed work folds under a single row. While it is closed its cards are not
+   rendered at all, which is the whole point: a long-lived library otherwise keeps
+   every completed card in the DOM, and the reader is almost never looking at
+   them. The live list above stays about what is being worked on. */
+.archive {
+  margin-top: 2px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--dsw-alias-border-l2);
+}
+
+.archiveToggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 2px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  font: var(--dsw-font-xxs-strong-12);
+  cursor: pointer;
+  transition:
+    background var(--ds-transition-duration-fast) var(--ds-ease-in-out),
+    color var(--ds-transition-duration-fast) var(--ds-ease-in-out);
+}
+
+.archiveToggle:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* The arrival pulse: one expanding halo in the success hue, then nothing. It is
+   the shelf saying "that card went in here". */
+.archiveToggle[data-fresh='true'] {
+  animation: dsh-task-archive-pulse 900ms var(--ds-ease-in-out) both;
+}
+
+@keyframes dsh-task-archive-pulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--dsw-alias-state-success-primary) 45%, transparent); }
+  60% { box-shadow: 0 0 0 6px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+
+.archiveChevron {
+  width: 5px;
+  height: 5px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+
+.archiveToggle[aria-expanded='true'] .archiveChevron {
+  transform: rotate(45deg);
+}
+
+.archiveList {
+  display: flex;
+  flex-direction: column;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.archiveSlot {
+  padding-bottom: 6px;
+  animation: dsh-task-archive-in var(--ds-transition-duration) var(--ds-ease-in-out) both;
+}
+
+/* A short cascade, so opening the shelf reads as cards settling in rather than a
+   block appearing at once. Six steps is as far as the eye reads a sequence. */
+.archiveSlot:nth-child(2) { animation-delay: 28ms; }
+.archiveSlot:nth-child(3) { animation-delay: 56ms; }
+.archiveSlot:nth-child(4) { animation-delay: 84ms; }
+.archiveSlot:nth-child(5) { animation-delay: 112ms; }
+.archiveSlot:nth-child(6) { animation-delay: 140ms; }
+
+@keyframes dsh-task-archive-in {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .statusButton,
   .deleteButton,
@@ -924,5 +1098,21 @@
 
   .card[data-exit='true'] {
     animation: dsh-task-fade-out var(--ds-transition-duration-fast) linear forwards;
+  }
+
+  /* The finishing card still needs to *change state*, so its colour swap stays;
+     only the three movements are dropped. The fold must still collapse (it is
+     what removes the card from the live list), so it simply happens at once. */
+  .card[data-finishing='true'],
+  .card[data-finishing='true'] .dot,
+  .card[data-finishing='true'] .dot::after,
+  .archiveToggle[data-fresh='true'],
+  .archiveSlot {
+    animation: none;
+  }
+
+  .slot,
+  .slot[data-archiving='true'] > .card {
+    transition: none;
   }
 }

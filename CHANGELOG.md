@@ -4,6 +4,17 @@ Notable changes per release, newest first. The DSH peer range is this package's
 compatibility contract: a `0.1.x` release does not install on a `0.2.x` runtime,
 and the runtime rejects it before pnpm runs.
 
+## [0.3.0] — 2026-11-05
+
+### Changed
+
+- **The list is about work in flight; finished work folds into a shelf.** A long-lived library kept every completed card in the DOM, and the panel read as an archive rather than as "what is happening". Finished tasks now fold into a collapsed "Done N" row beneath the live list, and while that row is closed its cards are **not rendered at all**. The live card also carries a brand-coloured left edge, so the eye finds what is actually running.
+- **`task_list` caps finished tasks.** It lists every unfinished task and the most recent 5 finished ones, then a trailing count; `all: true` includes them all and `limit` bounds the lines (default 40). Finished work is history rather than work in flight, and an unbounded list spends context on tasks nobody is going to act on.
+
+### Added
+
+- **The finish beat.** A card that becomes done says so before it leaves: over 620ms the status dot blooms into the success colour, a thin ring expands out of it and dissolves, and a soft success wash crosses the card once. Then its row folds away — the slot's height collapses to `0fr`, so the cards below glide up instead of jumping, with no FLIP measurement pass — and the shelf's count pulses once. The sequence is timed from the same constants the component's timers use, keeps layout untouched (the dot scales inside its own box), and is dropped under `prefers-reduced-motion` except the state change and the fold.
+
 ## [0.2.12] — 2026-10-06
 
 ### Added
@@ -238,6 +249,7 @@ Initial release: a cross-session global task library, a floating panel with
 status/delete/split controls, subagent job-status sync, and the generative-UI
 `surface` renderer.
 
+[0.3.0]: https://github.com/sgzxs/dsh-global-task-list/compare/v0.2.12...v0.3.0
 [0.2.12]: https://github.com/sgzxs/dsh-global-task-list/compare/v0.2.11...v0.2.12
 [0.2.11]: https://github.com/sgzxs/dsh-global-task-list/compare/v0.2.10...v0.2.11
 [0.2.10]: https://github.com/sgzxs/dsh-global-task-list/compare/v0.2.9...v0.2.10

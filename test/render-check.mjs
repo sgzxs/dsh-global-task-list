@@ -176,7 +176,9 @@ const cases = [
   ['empty description', { tasks: [task('d', { description: '' })] }, 2, true],
   ['legacy record shape', { tasks: [legacy] }, 0, false],
   ['deps + parent + job', { tasks: [task('e', { dependsOn: ['x1', 'y2'], parentId: 'p9', jobId: 'job-1234567890' })] }, 2, true],
-  ['every status', { tasks: ['pending', 'running', 'done', 'blocked', 'failed'].map((s, i) => task(`s${i}`, { status: s })) }, 10, true],
+  // Five tasks, one of them done: the finished card folds into the shelf, and
+  // while the shelf is closed neither it nor its flow is in the tree at all.
+  ['every status', { tasks: ['pending', 'running', 'done', 'blocked', 'failed'].map((s, i) => task(`s${i}`, { status: s })) }, 8, true],
   ['with error banner', { tasks: [task('f')], error: { code: 'refresh', detail: 'boom' } }, 2, true],
   ['confirming delete', { tasks: [task('g')], confirming: 'g' }, 2, true],
   ['surface document', { tasks: [task('h', { surface: { kind: 'metric', label: 'x', value: 1 } })] }, 2, true],
@@ -232,7 +234,10 @@ for (const [name, state, expectedFlow, expectedDerivedNote] of cases) {
     check(`${name}: collapsed renders the mini pill`, tree?.type === 'button')
   } else {
     check(`${name}: panel has exactly one resizer`, all.filter(n => n.props.role === 'separator').length === 1)
-    check(`${name}: one card per task (${cards.length} vs ${full.tasks.length})`, cards.length === full.tasks.length)
+    // Only unfinished tasks are cards in the live list: finished ones live in the
+    // shelf, which starts closed.
+    const expectedCards = full.tasks.filter(t => t.status !== 'done').length
+    check(`${name}: one live card per unfinished task (${cards.length} vs ${expectedCards})`, cards.length === expectedCards)
     check(`${name}: panel root is a div`, tree?.type === 'div')
   }
   check(`${name}: flow nodes (${flowNodes.length} vs ${expectedFlow})`, flowNodes.length === expectedFlow)
@@ -260,6 +265,37 @@ for (const [label, jobStale, expected] of [['stale job link', true, true], ['liv
   const warns = nodes(rendered).some(n => JSON.stringify(n.props?.children ?? '').includes('panel.jobExpired'))
   check(`${label}: warning shown (${warns} vs ${expected})`, warns === expected)
   console.log(`ok    ${label.padEnd(30)} jobWarning=${warns}`)
+}
+
+// ---- the finished shelf ----
+// Finished cards fold under one row, and while that row is closed they are not
+// rendered at all — which is the entire point: a long-lived library otherwise
+// keeps every completed card in the DOM, and the reader is almost never looking
+// at them. The live list stays about work in flight.
+{
+  cursor = 0
+  hooks = []
+  const rendered = renderDeep(component({
+    t: (key) => key,
+    useStore: (selector) => selector({
+      tasks: [task('live', { status: 'running' }), task('old-a', { status: 'done' }), task('old-b', { status: 'done' })],
+      error: null,
+      confirming: null,
+      collapsed: false,
+    }),
+    actions: { setConfirming: () => {}, setCollapsed: () => {} },
+    setStatus: () => {},
+    requestDelete: () => {},
+    askAgent: () => {},
+  }))
+  const all = nodes(rendered)
+  const cards = all.filter(n => n.props && 'data-expanded' in n.props && 'data-exit' in n.props)
+  const shelf = all.some(n => JSON.stringify(n.props?.children ?? '').includes('panel.archive'))
+  const shelfIsExpandable = all.some(n => n.props?.role === undefined && n.props?.['aria-expanded'] !== undefined)
+  check(`only the live card is rendered while the shelf is closed (${cards.length} vs 1)`, cards.length === 1)
+  check('the shelf row names the finished count', shelf)
+  check('the shelf row is an expandable control', shelfIsExpandable)
+  console.log(`ok    ${'finished shelf'.padEnd(30)} cards=${cards.length} shelf=${shelf}`)
 }
 
 console.log(failures === 0 ? '\nRENDER: PASS' : `\nRENDER: FAIL (${failures})`)
