@@ -275,28 +275,31 @@
 }
 
 /* New-task entrance. React keys give every card a stable identity, so this
-   animation runs exactly once — on the mount of a task that was just added —
-   and never on a status refresh or an SSE re-fetch of the same list. The
-   panel's own rise (see TaskUiPanel) carries the existing cards upward, so the
-   two motions together read as "the list grew from the bottom". */
+   animation runs exactly once — on the mount of a task that was just added — and
+   never on a status refresh or an SSE re-fetch of the same list.
+
+   It arrives from the right while its own row opens a place for it (see
+   `.slot[data-opening]`), so the list makes room first and the card slides into
+   it. Same duration as the row opening, so the two read as one movement. */
 .card[data-enter='true'] {
-  animation: dsh-task-rise var(--ds-transition-duration) var(--ds-ease-in-out);
+  animation: dsh-task-arrive 560ms var(--ds-ease-in-out) both;
 }
 
-/* Delete exit. The row keeps its slot for the length of this animation (the
-   component holds the removed task until the timer releases it), so the list
-   never reflows under a card that is still on screen; the panel retracts once
-   the row is gone. `forwards` holds the faded state for that window, and
-   pointer events die with the card so a dying row cannot be clicked. */
+/* Delete exit, the mirror image: the card slides out to the right, and only then
+   does its slot collapse (the component holds the row for `EXIT_SLIDE_MS`, then
+   collapses it, then unmounts) so the cards below glide up into the gap. The row
+   keeps its slot for the whole slide, so the list never reflows under a card that
+   is still on screen, and pointer events die with the card so a dying row cannot
+   be clicked. */
 .card[data-exit='true'] {
   pointer-events: none;
-  animation: dsh-task-fall var(--ds-transition-duration-fast) var(--ds-ease-in-out) forwards;
+  animation: dsh-task-leave 260ms var(--ds-ease-in-out) forwards;
 }
 
-@keyframes dsh-task-rise {
+@keyframes dsh-task-arrive {
   from {
     opacity: 0;
-    transform: translateY(12px) scale(0.98);
+    transform: translateX(26px);
   }
 
   to {
@@ -305,10 +308,15 @@
   }
 }
 
-@keyframes dsh-task-fall {
+@keyframes dsh-task-leave {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+
   to {
     opacity: 0;
-    transform: translateY(8px) scale(0.98);
+    transform: translateX(26px);
   }
 }
 

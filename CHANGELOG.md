@@ -4,6 +4,17 @@ Notable changes per release, newest first. The DSH peer range is this package's
 compatibility contract: a `0.1.x` release does not install on a `0.2.x` runtime,
 and the runtime rejects it before pnpm runs.
 
+## [0.4.2] — 2026-11-05
+
+### Changed
+
+- **Adding and deleting now use the same two-beat choreography as every other arrival.** An added card's row opens a place for it and the card slides in from the right, exactly like a returning task; a deleted card slides out to the right first, and only once it is gone does its slot collapse, so the cards below glide up into the gap it left instead of jumping. Each sequence is driven by a constant the timers and the keyframes share (`EXIT_SLIDE_MS`, `WAKE_MS`), and the entrance holds its detail shut until the card lands, so a task created directly as running unfolds rather than sliding in already open.
+- **A new task that lands in a folded row pulses that row's count.** Folded cards cannot animate — they are not in the DOM — so a task added while something else is running announces itself where it can be seen.
+
+### Removed
+
+- `exitDurationMs()` and its fallback, which the two-beat exit made obsolete.
+
 ## [0.4.1] — 2026-11-05
 
 ### Fixed
@@ -276,6 +287,7 @@ Initial release: a cross-session global task library, a floating panel with
 status/delete/split controls, subagent job-status sync, and the generative-UI
 `surface` renderer.
 
+[0.4.2]: https://github.com/sgzxs/dsh-global-task-list/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/sgzxs/dsh-global-task-list/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/sgzxs/dsh-global-task-list/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/sgzxs/dsh-global-task-list/compare/v0.2.12...v0.3.0

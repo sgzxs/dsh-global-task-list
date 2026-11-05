@@ -49,7 +49,6 @@ const PINNED_SLACK_PX = 40
 
 /** Timings used only if the theme's motion tokens are unavailable. */
 const FALLBACK_RISE_MS = 200
-const FALLBACK_EXIT_MS = 100
 const FALLBACK_EASING = 'cubic-bezier(0.4, 0, 0.2, 1)'
 
 /** Whether the platform asked for reduced motion. */
@@ -79,15 +78,6 @@ function panelTiming(el: HTMLElement): { duration: number; easing: string } {
   }
 }
 
-/** The card-exit duration, so the removal timer matches its animation. */
-function exitDurationMs(): number {
-  if (typeof document === 'undefined') return FALLBACK_EXIT_MS
-  return tokenMs(
-    getComputedStyle(document.documentElement).getPropertyValue('--ds-transition-duration-fast'),
-    FALLBACK_EXIT_MS,
-  )
-}
-
 /**
  * The finish sequence, in milliseconds: a card that just became done holds its
  * morph (status dot blooms, success wash washes over it), then collapses into
@@ -102,6 +92,12 @@ const ARCHIVE_FRESH_MS = 900
 
 /** How long a returning card's wake lasts (see `dsh-task-wake`). */
 const WAKE_MS = 560
+
+/**
+ * How long a deleted card takes to slide out before its slot starts collapsing.
+ * The two beats are the mirror of an arrival: leave first, then close the gap.
+ */
+const EXIT_SLIDE_MS = 260
 
 /** Local timestamp for the detail view (minute precision is enough there). */
 function formatTime(ms: number): string {
@@ -413,6 +409,8 @@ export function TaskUiPanel({ t, useStore, actions, setStatus, requestDelete, as
   const [archiveOpen, setArchiveOpen] = useState(false)
   /** Briefly set after a card lands in the shelf, to pulse its count. */
   const [archiveFresh, setArchiveFresh] = useState(false)
+  /** Briefly set when a new task lands in the folded open-work row, to pulse it. */
+  const [backlogFresh, setBacklogFresh] = useState(false)
   /** Statuses at the previous commit, so "became done"/"started again" are detectable. */
   const previousStatuses = useRef<Map<string, TaskStatus>>(new Map())
   /** Drag-to-resize state for the panel's left edge. */
@@ -511,8 +509,25 @@ export function TaskUiPanel({ t, useStore, actions, setStatus, requestDelete, as
       return [...previous, ...gone.filter(task => !known.has(task.id))]
     })
     const ids = new Set(gone.map(task => task.id))
+    // Two beats, the mirror image of an arrival: the card slides out to the right
+    // first, and only once it is gone does its slot collapse, so the cards below
+    // glide up into the gap it left. Collapsing first would pull the gap out from
+    // under a card that is still visible.
+    window.setTimeout(() => {
+      setArchiving(previous => {
+        const next = new Set(previous)
+        for (const id of ids) next.add(id)
+        return next
+      })
+    }, EXIT_SLIDE_MS)
     window.setTimeout(() => {
       setExiting(previous => previous.filter(task => !ids.has(task.id)))
+      setArchiving(previous => {
+        if (![...ids].some(id => previous.has(id))) return previous
+        const next = new Set(previous)
+        for (const id of ids) next.delete(id)
+        return next
+      })
       // Drop the expansion state with the row, so a long session does not
       // accumulate the ids of tasks that were deleted while expanded.
       setExpandedIds(previous => {
@@ -533,7 +548,7 @@ export function TaskUiPanel({ t, useStore, actions, setStatus, requestDelete, as
         for (const id of ids) next.delete(id)
         return next
       })
-    }, exitDurationMs())
+    }, EXIT_SLIDE_MS + ARCHIVE_RETREAT_MS)
   }, [tasks])
 
   // A card that becomes done should say so *before* it leaves the active list.
@@ -622,6 +637,21 @@ export function TaskUiPanel({ t, useStore, actions, setStatus, requestDelete, as
     const timer = window.setTimeout(() => { setArchiveFresh(false) }, ARCHIVE_FRESH_MS)
     return () => { window.clearTimeout(timer) }
   }, [archiveFresh])
+
+  // A new task that lands in a folded row is not on screen, so the row's count is
+  // the only place its arrival can be announced. Pulse it the same way the
+  // finished row pulses when a card folds into it.
+  useEffect(() => {
+    if (entering.size === 0) return
+    const landedInFold = tasks.some(task => entering.has(task.id) && task.status !== 'running')
+    if (landedInFold) setBacklogFresh(true)
+  }, [entering, tasks])
+
+  useEffect(() => {
+    if (!backlogFresh) return
+    const timer = window.setTimeout(() => { setBacklogFresh(false) }, ARCHIVE_FRESH_MS)
+    return () => { window.clearTimeout(timer) }
+  }, [backlogFresh])
 
   // Panel motion. A list change and a plain resize need opposite treatment:
   // only the former is a card arriving or leaving, so only it animates; an
@@ -725,10 +755,11 @@ export function TaskUiPanel({ t, useStore, actions, setStatus, requestDelete, as
   const isOpen = (task: TaskItem): boolean => {
     if (expandedIds.has(task.id)) return true
     if (collapsedIds.has(task.id)) return false
-    // A card that is still arriving keeps its detail closed for the length of the
-    // wake. Otherwise it would slide in already open; holding it shut lets the
-    // detail *unfold* once the card has landed, which is the choreography.
-    if (waking.has(task.id)) return false
+    // A card that is still arriving — waking, or brand new — keeps its detail
+    // closed for the length of the entrance. Otherwise it would slide in already
+    // open; holding it shut lets the detail *unfold* once the card has landed,
+    // which is the choreography.
+    if (waking.has(task.id) || entering.has(task.id)) return false
     return task.status === 'running'
   }
 
@@ -843,6 +874,7 @@ export function TaskUiPanel({ t, useStore, actions, setStatus, requestDelete, as
                     type="button"
                     className={css.groupToggle}
                     aria-expanded={showBacklog}
+                    data-fresh={backlogFresh ? 'true' : undefined}
                     onClick={() => { setBacklogOpen(!showBacklog) }}
                   >
                     <span className={css.groupChevron} aria-hidden="true" />
