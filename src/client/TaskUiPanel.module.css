@@ -439,6 +439,76 @@
   box-shadow: inset 2px 0 0 0 var(--task-status-running);
 }
 
+/* The live card breathes — a very slow, very shallow halo that says "still
+   running" without asking for attention. */
+.card[data-status='running'] .dot {
+  animation: dsh-task-live-breathe 2600ms var(--ds-ease-in-out) infinite;
+}
+
+@keyframes dsh-task-live-breathe {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--task-status-running) 40%, transparent); }
+  50% { box-shadow: 0 0 0 3px transparent; }
+}
+
+/* The live step's marker turns slowly. This is the one place in the panel where
+   "something is happening right now" is literally true, and a moving ring says it
+   better than a static dot; an `::after` arc keeps the marker's own glyph intact.
+   Scoped to a running card so a blocked task's current step does not pretend to
+   be moving. */
+.card[data-status='running'] .flowStep[data-state='current'] .flowMarker::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border: 1.5px solid transparent;
+  border-top-color: var(--dsw-alias-brand-primary);
+  border-right-color: color-mix(in srgb, var(--dsw-alias-brand-primary) 35%, transparent);
+  border-radius: 50%;
+  corner-shape: round;
+  animation: dsh-task-step-spin 2200ms linear infinite;
+}
+
+@keyframes dsh-task-step-spin {
+  to { transform: rotate(360deg); }
+}
+
+/* ---- waking ----
+   A task that starts again — resumed out of the finished shelf, or started after
+   sitting in the backlog — has to be *seen* arriving in the live list, or it just
+   appears there. One brand-coloured bloom and a short lift, on the same 760ms
+   beat as the component's timer (see WAKE_MS). Declared after the breathing rule
+   so it wins for the duration of the wake. */
+.card[data-waking='true'] {
+  animation: dsh-task-wake 760ms var(--ds-ease-in-out) both;
+}
+
+.card[data-waking='true'] .dot {
+  animation: dsh-task-wake-dot 760ms var(--ds-ease-in-out) both;
+}
+
+@keyframes dsh-task-wake {
+  0% { opacity: 0.35; transform: translateY(6px) scale(0.99); }
+  30% {
+    opacity: 1;
+    transform: none;
+    background: color-mix(in srgb, var(--task-status-running) 10%, var(--dsw-alias-settings-card-fill));
+    box-shadow:
+      inset 2px 0 0 0 var(--task-status-running),
+      0 0 0 3px color-mix(in srgb, var(--task-status-running) 22%, transparent);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+    background: var(--dsw-alias-settings-card-fill);
+    box-shadow: inset 2px 0 0 0 var(--task-status-running);
+  }
+}
+
+@keyframes dsh-task-wake-dot {
+  0% { transform: scale(0.6); }
+  35% { transform: scale(1.6); }
+  100% { transform: scale(1); }
+}
+
 .taskTitle {
   flex: 1;
   min-width: 0;
@@ -993,18 +1063,19 @@
    panel does not rise or retract (TaskUiPanel skips both), the detail snaps
    open, and a card appears in place. The delete fade survives, because the row
    lingers for the removal timer and would otherwise look stuck. */
-/* ---- finished shelf ----
-   Completed work folds under a single row. While it is closed its cards are not
-   rendered at all, which is the whole point: a long-lived library otherwise keeps
-   every completed card in the DOM, and the reader is almost never looking at
-   them. The live list above stays about what is being worked on. */
-.archive {
+/* ---- folded group ----
+   Everything the live list is not about folds into one row: open-but-idle work
+   under "other open", finished work under "done". While a row is closed its cards
+   are not rendered at all, which is the whole point — a long-lived library would
+   otherwise keep every such card in the DOM. The live list above stays about what
+   is being worked on. */
+.group {
   margin-top: 2px;
   padding-top: 6px;
   border-top: 1px dashed var(--dsw-alias-border-l2);
 }
 
-.archiveToggle {
+.groupToggle {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -1021,24 +1092,24 @@
     color var(--ds-transition-duration-fast) var(--ds-ease-in-out);
 }
 
-.archiveToggle:hover {
+.groupToggle:hover {
   background: var(--dsw-alias-interactive-bg-hover);
   color: var(--dsw-alias-label-secondary);
 }
 
 /* The arrival pulse: one expanding halo in the success hue, then nothing. It is
-   the shelf saying "that card went in here". */
-.archiveToggle[data-fresh='true'] {
-  animation: dsh-task-archive-pulse 900ms var(--ds-ease-in-out) both;
+   the finished row saying "that card went in here". */
+.groupToggle[data-fresh='true'] {
+  animation: dsh-task-group-pulse 900ms var(--ds-ease-in-out) both;
 }
 
-@keyframes dsh-task-archive-pulse {
+@keyframes dsh-task-group-pulse {
   0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--dsw-alias-state-success-primary) 45%, transparent); }
   60% { box-shadow: 0 0 0 6px transparent; }
   100% { box-shadow: 0 0 0 0 transparent; }
 }
 
-.archiveChevron {
+.groupChevron {
   width: 5px;
   height: 5px;
   border-right: 1.5px solid currentColor;
@@ -1047,11 +1118,11 @@
   transition: transform var(--ds-transition-duration) var(--ds-ease-in-out);
 }
 
-.archiveToggle[aria-expanded='true'] .archiveChevron {
+.groupToggle[aria-expanded='true'] .groupChevron {
   transform: rotate(45deg);
 }
 
-.archiveList {
+.groupList {
   display: flex;
   flex-direction: column;
   margin: 4px 0 0;
@@ -1059,23 +1130,24 @@
   list-style: none;
 }
 
-.archiveSlot {
+.groupSlot {
   padding-bottom: 6px;
-  animation: dsh-task-archive-in var(--ds-transition-duration) var(--ds-ease-in-out) both;
+  animation: dsh-task-group-in var(--ds-transition-duration) var(--ds-ease-in-out) both;
 }
 
-/* A short cascade, so opening the shelf reads as cards settling in rather than a
+/* A short cascade, so opening a row reads as cards settling in rather than a
    block appearing at once. Six steps is as far as the eye reads a sequence. */
-.archiveSlot:nth-child(2) { animation-delay: 28ms; }
-.archiveSlot:nth-child(3) { animation-delay: 56ms; }
-.archiveSlot:nth-child(4) { animation-delay: 84ms; }
-.archiveSlot:nth-child(5) { animation-delay: 112ms; }
-.archiveSlot:nth-child(6) { animation-delay: 140ms; }
+.groupSlot:nth-child(2) { animation-delay: 28ms; }
+.groupSlot:nth-child(3) { animation-delay: 56ms; }
+.groupSlot:nth-child(4) { animation-delay: 84ms; }
+.groupSlot:nth-child(5) { animation-delay: 112ms; }
+.groupSlot:nth-child(6) { animation-delay: 140ms; }
 
-@keyframes dsh-task-archive-in {
+@keyframes dsh-task-group-in {
   from { opacity: 0; transform: translateY(-4px); }
   to { opacity: 1; transform: none; }
 }
+
 
 @media (prefers-reduced-motion: reduce) {
   .statusButton,
@@ -1101,14 +1173,22 @@
   }
 
   /* The finishing card still needs to *change state*, so its colour swap stays;
-     only the three movements are dropped. The fold must still collapse (it is
-     what removes the card from the live list), so it simply happens at once. */
+     only the movements are dropped. The fold must still collapse (it is what
+     removes the card from the live list), so it simply happens at once. */
   .card[data-finishing='true'],
   .card[data-finishing='true'] .dot,
   .card[data-finishing='true'] .dot::after,
-  .archiveToggle[data-fresh='true'],
-  .archiveSlot {
+  .card[data-waking='true'],
+  .groupToggle[data-fresh='true'],
+  .groupSlot {
     animation: none;
+  }
+
+  /* A spinner is pure motion with no information the state text does not already
+     carry, so under this preference the current step's marker simply sits still. */
+  .card[data-status='running'] .flowStep[data-state='current'] .flowMarker::after {
+    animation: none;
+    opacity: 0.55;
   }
 
   .slot,

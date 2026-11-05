@@ -4,6 +4,19 @@ Notable changes per release, newest first. The DSH peer range is this package's
 compatibility contract: a `0.1.x` release does not install on a `0.2.x` runtime,
 and the runtime rejects it before pnpm runs.
 
+## [0.4.0] — 2026-11-05
+
+### Changed
+
+- **Running work owns the panel.** When anything is running, those cards are the only ones on screen, and each opens its own detail region without being asked: running work is always a handful of tasks, so the space they would otherwise share is better spent on what the reader came to watch. With nothing running, the open work *is* the live list — the fold exists to get idle work out of the way of work in flight, so it does not appear when there is nothing to get out of the way of.
+- **Two folds instead of one.** Open-but-idle work folds under "other open" and finished work under "done". While a row is closed its cards are not rendered at all.
+- A card the reader explicitly collapsed stays collapsed as its status changes; an explicit open outlives the status that suggested it.
+
+### Added
+
+- **The wake.** A task that starts again — resumed out of the finished fold, or started after sitting idle — plays a 760ms bloom with a brand-coloured halo and a dot that swells once, so it is *seen* arriving in the live list rather than simply appearing there.
+- **Live motion.** A running card breathes on a slow 2.6s halo, and the step it is *currently on* turns a thin ring. That ring is the panel's only literal "something is happening right now", so it is scoped to running cards: a blocked task's current step does not pretend to move. Reduced motion drops the glow and the movement while keeping every state change and both folds.
+
 ## [0.3.0] — 2026-11-05
 
 ### Changed
@@ -249,6 +262,7 @@ Initial release: a cross-session global task library, a floating panel with
 status/delete/split controls, subagent job-status sync, and the generative-UI
 `surface` renderer.
 
+[0.4.0]: https://github.com/sgzxs/dsh-global-task-list/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/sgzxs/dsh-global-task-list/compare/v0.2.12...v0.3.0
 [0.2.12]: https://github.com/sgzxs/dsh-global-task-list/compare/v0.2.11...v0.2.12
 [0.2.11]: https://github.com/sgzxs/dsh-global-task-list/compare/v0.2.10...v0.2.11

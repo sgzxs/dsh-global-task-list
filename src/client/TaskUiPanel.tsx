@@ -100,6 +100,9 @@ const FINISH_HOLD_MS = 620
 const ARCHIVE_RETREAT_MS = 380
 const ARCHIVE_FRESH_MS = 900
 
+/** How long a returning card's wake glow lasts (see `dsh-task-wake`). */
+const WAKE_MS = 760
+
 /** Local timestamp for the detail view (minute precision is enough there). */
 function formatTime(ms: number): string {
   return new Date(ms).toLocaleString(undefined, {
@@ -396,17 +399,21 @@ export function TaskUiPanel({ t, useStore, actions, setStatus, requestDelete, as
 
   /** Tasks removed from the library that are still playing their exit. */
   const [exiting, setExiting] = useState<readonly TaskItem[]>(NO_EXITING)
-  /** Ids whose detail region is expanded. */
+  /** Ids the reader explicitly opened. */
   const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set<string>())
+  /** Ids the reader explicitly closed — running cards open themselves otherwise. */
+  const [collapsedIds, setCollapsedIds] = useState<ReadonlySet<string>>(() => new Set<string>())
   /** Ids that just became `done` and are holding their finish morph. */
   const [finishing, setFinishing] = useState<ReadonlySet<string>>(NO_ENTERING)
   /** Ids past the morph, whose slot is collapsing into the archive. */
   const [archiving, setArchiving] = useState<ReadonlySet<string>>(NO_ENTERING)
+  /** Ids that just entered `running`: the card wakes up in place. */
+  const [waking, setWaking] = useState<ReadonlySet<string>>(NO_ENTERING)
   /** Whether the finished shelf is open. Folded by default: history is opt-in. */
   const [archiveOpen, setArchiveOpen] = useState(false)
   /** Briefly set after a card lands in the shelf, to pulse its count. */
   const [archiveFresh, setArchiveFresh] = useState(false)
-  /** Statuses at the previous commit, so "became done" is detectable at all. */
+  /** Statuses at the previous commit, so "became done"/"started again" are detectable. */
   const previousStatuses = useRef<Map<string, TaskStatus>>(new Map())
   /** Drag-to-resize state for the panel's left edge. */
   const resize = usePanelResize(panelRef)
@@ -440,10 +447,18 @@ export function TaskUiPanel({ t, useStore, actions, setStatus, requestDelete, as
     ].sort((a, b) => a.task.createdAt - b.task.createdAt)
   }, [tasks, exiting])
 
-  // The archive split. A task counts as archived once it is done *and* its finish
-  // sequence is over; until then it stays in the active list, because that is
-  // where the reader is looking when it finishes. `exiting` ghosts follow their
-  // task's own split so a deletion animates where the card actually lives.
+  // Three-way split.
+  //
+  // The live list is about what is *happening*: when anything is running, those
+  // are the only cards on screen, with their details already open — running work
+  // is always a handful of tasks, so the space those cards would otherwise share
+  // is better spent on the thing the reader came to see. Everything else folds:
+  // open work that is not running into one row, finished work into another.
+  //
+  // A task counts as archived once it is done *and* its finish sequence is over;
+  // until then it stays in the live list, because that is where the reader is
+  // looking when it finishes. `exiting` ghosts follow their task's own split so a
+  // deletion animates where the card actually lives.
   const archivedIds = useMemo(() => {
     const ids = new Set<string>()
     for (const row of rows) {
@@ -453,13 +468,30 @@ export function TaskUiPanel({ t, useStore, actions, setStatus, requestDelete, as
     }
     return ids
   }, [rows, finishing, archiving])
-  const activeRows = rows.filter(row => !archivedIds.has(row.task.id))
   const archivedRows = rows.filter(row => archivedIds.has(row.task.id))
+  const liveRows = rows.filter(row => !archivedIds.has(row.task.id))
+  const runningRows = liveRows.filter(row => row.task.status === 'running')
+  const backlogRows = liveRows.filter(row => row.task.status !== 'running')
+
+  // With nothing running, the open work *is* the live list — a fold around it
+  // would only stack a header over the same cards. The fold exists to get idle
+  // work out of the way of the work in flight, so it only appears when there is
+  // work in flight to get out of the way of.
+  const leadRows = runningRows.length > 0 ? runningRows : liveRows
+  const hasRunning = runningRows.length > 0
+
+  // An explicit toggle wins from then on, so the panel does not fight the reader
+  // by re-folding itself mid-session.
+  const [backlogOpen, setBacklogOpen] = useState(false)
+  const showBacklog = backlogOpen
 
   /** Row identity, the signature that separates a list change from a resize. */
   const rowsKey = useMemo(() => rows.map(row => row.task.id).join(','), [rows])
   /** Expansion identity, which resizes the panel without changing the list. */
-  const expandedKey = useMemo(() => [...expandedIds].sort().join(','), [expandedIds])
+  const expandedKey = useMemo(
+    () => `${[...expandedIds].sort().join(',')}|${[...collapsedIds].sort().join(',')}`,
+    [expandedIds, collapsedIds],
+  )
 
   // Adopt deleted tasks as ghost rows. A LAYOUT effect on purpose: the state
   // update it makes must be flushed in the same frame as the removal, because
@@ -489,6 +521,18 @@ export function TaskUiPanel({ t, useStore, actions, setStatus, requestDelete, as
         for (const id of ids) next.delete(id)
         return next
       })
+      setCollapsedIds(previous => {
+        if (![...ids].some(id => previous.has(id))) return previous
+        const next = new Set(previous)
+        for (const id of ids) next.delete(id)
+        return next
+      })
+      setWaking(previous => {
+        if (![...ids].some(id => previous.has(id))) return previous
+        const next = new Set(previous)
+        for (const id of ids) next.delete(id)
+        return next
+      })
     }, exitDurationMs())
   }, [tasks])
 
@@ -500,14 +544,26 @@ export function TaskUiPanel({ t, useStore, actions, setStatus, requestDelete, as
     const previous = previousStatuses.current
     const next = new Map<string, TaskStatus>()
     const finished: string[] = []
+    const started: string[] = []
     for (const task of tasks) {
       next.set(task.id, task.status)
       const before = previous.get(task.id)
-      // Only a transition counts: tasks that were already done when the panel
-      // opened must not replay their arrival every mount.
-      if (task.status === 'done' && before !== undefined && before !== 'done') finished.push(task.id)
+      // Only a transition counts: tasks that were already done (or already
+      // running) when the panel opened must not replay their arrival every mount.
+      if (before === undefined) continue
+      if (task.status === 'done' && before !== 'done') finished.push(task.id)
+      if (task.status === 'running' && before !== 'running') started.push(task.id)
     }
     previousStatuses.current = next
+    if (started.length > 0) {
+      // A task that starts again — or resumes out of the finished shelf — has to
+      // be *seen* arriving in the live list, or it just appears there.
+      setWaking(current => {
+        const grown = new Set(current)
+        for (const id of started) grown.add(id)
+        return grown
+      })
+    }
     if (finished.length === 0) return
     setFinishing(current => {
       const grown = new Set(current)
@@ -515,6 +571,23 @@ export function TaskUiPanel({ t, useStore, actions, setStatus, requestDelete, as
       return grown
     })
   }, [tasks])
+
+  // The wake glow is a one-shot acknowledgement: it marks where the card came
+  // back, then gets out of the way.
+  useEffect(() => {
+    if (waking.size === 0) return
+    const timers: number[] = []
+    for (const id of waking) {
+      timers.push(window.setTimeout(() => {
+        setWaking(current => {
+          const next = new Set(current)
+          next.delete(id)
+          return next
+        })
+      }, WAKE_MS))
+    }
+    return () => { for (const timer of timers) window.clearTimeout(timer) }
+  }, [waking])
 
   // One timeline per finishing card: hold the morph, then collapse the slot and
   // drop the id so the card unmounts into the shelf. Clearing on cleanup means an
@@ -645,11 +718,28 @@ export function TaskUiPanel({ t, useStore, actions, setStatus, requestDelete, as
     return result
   }, [tasks])
 
-  const toggleExpanded = (id: string): void => {
+  // A running card opens itself: running work is the thing the reader came to
+  // watch, and there are only ever a few of them. The two sets record what the
+  // reader decided, so an explicit collapse is honoured and an explicit open
+  // outlives the status that suggested it.
+  const isOpen = (task: TaskItem): boolean => {
+    if (expandedIds.has(task.id)) return true
+    if (collapsedIds.has(task.id)) return false
+    return task.status === 'running'
+  }
+
+  const toggleExpanded = (task: TaskItem): void => {
+    const open = isOpen(task)
     setExpandedIds(previous => {
       const next = new Set(previous)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
+      if (open) next.delete(task.id)
+      else next.add(task.id)
+      return next
+    })
+    setCollapsedIds(previous => {
+      const next = new Set(previous)
+      if (open) next.add(task.id)
+      else next.delete(task.id)
       return next
     })
   }
@@ -716,7 +806,7 @@ export function TaskUiPanel({ t, useStore, actions, setStatus, requestDelete, as
           : (
             <>
               <ul className={css.list}>
-                {activeRows.map(({ task, exiting: isExiting }) => (
+                {leadRows.map(({ task, exiting: isExiting }) => (
                   // The slot owns the collapse: archiving a card animates this
                   // row's height to zero, so the cards below glide up instead of
                   // jumping — and no FLIP measurement pass is needed.
@@ -731,8 +821,9 @@ export function TaskUiPanel({ t, useStore, actions, setStatus, requestDelete, as
                       entering={entering.has(task.id)}
                       exiting={isExiting}
                       finishing={finishing.has(task.id)}
-                      expanded={expandedIds.has(task.id)}
-                      onToggle={() => { toggleExpanded(task.id) }}
+                      waking={waking.has(task.id)}
+                      expanded={isOpen(task)}
+                      onToggle={() => { toggleExpanded(task) }}
                       t={t}
                       setStatus={setStatus}
                       requestDelete={requestDelete}
@@ -741,30 +832,66 @@ export function TaskUiPanel({ t, useStore, actions, setStatus, requestDelete, as
                   </li>
                 ))}
               </ul>
-              {archivedRows.length > 0 && (
-                <div className={css.archive}>
+              {hasRunning && backlogRows.length > 0 && (
+                <div className={css.group}>
                   <button
                     type="button"
-                    className={css.archiveToggle}
+                    className={css.groupToggle}
+                    aria-expanded={showBacklog}
+                    onClick={() => { setBacklogOpen(!showBacklog) }}
+                  >
+                    <span className={css.groupChevron} aria-hidden="true" />
+                    {t('panel.backlog', { count: backlogRows.length })}
+                  </button>
+                  {showBacklog && (
+                    <ul className={css.groupList}>
+                      {backlogRows.map(({ task, exiting: isExiting }) => (
+                        <li key={task.id} className={css.groupSlot}>
+                          <TaskRow
+                            task={task}
+                            confirming={confirming === task.id}
+                            entering={entering.has(task.id)}
+                            exiting={isExiting}
+                            finishing={false}
+                            waking={waking.has(task.id)}
+                            expanded={isOpen(task)}
+                            onToggle={() => { toggleExpanded(task) }}
+                            t={t}
+                            setStatus={setStatus}
+                            requestDelete={requestDelete}
+                            askAgent={askAgent}
+                          />
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+              {archivedRows.length > 0 && (
+                <div className={css.group}>
+                  <button
+                    type="button"
+                    className={css.groupToggle}
                     aria-expanded={archiveOpen}
                     data-fresh={archiveFresh ? 'true' : undefined}
                     onClick={() => { setArchiveOpen(open => !open) }}
                   >
-                    <span className={css.archiveChevron} aria-hidden="true" />
+                    <span className={css.groupChevron} aria-hidden="true" />
                     {t('panel.archive', { count: archivedRows.length })}
                   </button>
                   {archiveOpen && (
-                    <ul className={css.archiveList}>
+                    <ul className={css.groupList}>
                       {archivedRows.map(({ task, exiting: isExiting }) => (
-                        <li key={task.id} className={css.archiveSlot}>
+                        <li key={task.id} className={css.groupSlot}>
                           <TaskRow
                             task={task}
                             confirming={confirming === task.id}
                             entering={false}
                             exiting={isExiting}
                             finishing={false}
-                            expanded={expandedIds.has(task.id)}
-                            onToggle={() => { toggleExpanded(task.id) }}
+                            waking={false}
+                            expanded={isOpen(task)}
+                            onToggle={() => { toggleExpanded(task) }}
                             t={t}
                             setStatus={setStatus}
                             requestDelete={requestDelete}
@@ -794,6 +921,8 @@ interface TaskRowProps {
   exiting: boolean
   /** Whether the task just became done: the card plays its finish morph. */
   finishing: boolean
+  /** Whether the task just entered running: the card wakes up where it stands. */
+  waking: boolean
   /** Whether the detail region is expanded. */
   expanded: boolean
   onToggle: () => void
@@ -811,7 +940,7 @@ interface TaskRowProps {
  * @returns the card element tree.
  */
 function TaskRow({
-  task, confirming, entering, exiting, finishing, expanded, onToggle, t, setStatus, requestDelete, askAgent,
+  task, confirming, entering, exiting, finishing, waking, expanded, onToggle, t, setStatus, requestDelete, askAgent,
 }: TaskRowProps) {
   const onDelete = (): void => { requestDelete(task.id, confirming) }
   const detailId = `task-ui-detail-${task.id}`
@@ -841,6 +970,7 @@ function TaskRow({
       data-expanded={expanded ? 'true' : undefined}
       data-status={task.status}
       data-finishing={finishing ? 'true' : undefined}
+      data-waking={waking ? 'true' : undefined}
       onClick={onCardClick}
     >
       <div className={css.cardHeader}>

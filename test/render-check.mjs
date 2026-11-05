@@ -176,9 +176,9 @@ const cases = [
   ['empty description', { tasks: [task('d', { description: '' })] }, 2, true],
   ['legacy record shape', { tasks: [legacy] }, 0, false],
   ['deps + parent + job', { tasks: [task('e', { dependsOn: ['x1', 'y2'], parentId: 'p9', jobId: 'job-1234567890' })] }, 2, true],
-  // Five tasks, one of them done: the finished card folds into the shelf, and
-  // while the shelf is closed neither it nor its flow is in the tree at all.
-  ['every status', { tasks: ['pending', 'running', 'done', 'blocked', 'failed'].map((s, i) => task(`s${i}`, { status: s })) }, 8, true],
+  // Five tasks, one of them done. The running one owns the screen, so the other
+  // open tasks fold away and only that card (and its two flow nodes) renders.
+  ['every status', { tasks: ['pending', 'running', 'done', 'blocked', 'failed'].map((s, i) => task(`s${i}`, { status: s })) }, 2, true],
   ['with error banner', { tasks: [task('f')], error: { code: 'refresh', detail: 'boom' } }, 2, true],
   ['confirming delete', { tasks: [task('g')], confirming: 'g' }, 2, true],
   ['surface document', { tasks: [task('h', { surface: { kind: 'metric', label: 'x', value: 1 } })] }, 2, true],
@@ -234,10 +234,11 @@ for (const [name, state, expectedFlow, expectedDerivedNote] of cases) {
     check(`${name}: collapsed renders the mini pill`, tree?.type === 'button')
   } else {
     check(`${name}: panel has exactly one resizer`, all.filter(n => n.props.role === 'separator').length === 1)
-    // Only unfinished tasks are cards in the live list: finished ones live in the
-    // shelf, which starts closed.
-    const expectedCards = full.tasks.filter(t => t.status !== 'done').length
-    check(`${name}: one live card per unfinished task (${cards.length} vs ${expectedCards})`, cards.length === expectedCards)
+    // The live list is "what is running" when anything is; otherwise it is all the
+    // open work. Finished cards live in the folded shelf.
+    const running = full.tasks.filter(t => t.status === 'running').length
+    const expectedCards = running > 0 ? running : full.tasks.filter(t => t.status !== 'done').length
+    check(`${name}: live cards (${cards.length} vs ${expectedCards})`, cards.length === expectedCards)
     check(`${name}: panel root is a div`, tree?.type === 'div')
   }
   check(`${name}: flow nodes (${flowNodes.length} vs ${expectedFlow})`, flowNodes.length === expectedFlow)
@@ -296,6 +297,36 @@ for (const [label, jobStale, expected] of [['stale job link', true, true], ['liv
   check('the shelf row names the finished count', shelf)
   check('the shelf row is an expandable control', shelfIsExpandable)
   console.log(`ok    ${'finished shelf'.padEnd(30)} cards=${cards.length} shelf=${shelf}`)
+}
+
+// ---- running focus ----
+// Running work owns the panel: those cards open their own details, everything idle
+// folds away, and the fold is not merely hidden but unrendered. With nothing
+// running the open work *is* the live list, so no pointless fold appears.
+{
+  const draw = (tasks) => nodes(renderDeep(component({
+    t: (key) => key,
+    useStore: (selector) => selector({ tasks, error: null, confirming: null, collapsed: false }),
+    actions: { setConfirming: () => {}, setCollapsed: () => {} },
+    setStatus: () => {},
+    requestDelete: () => {},
+    askAgent: () => {},
+  })))
+  const cardsIn = (tree) => tree.filter(n => n.props && 'data-expanded' in n.props && 'data-exit' in n.props)
+  const hasFold = (tree, key) => tree.some(n => JSON.stringify(n.props?.children ?? '').includes(key))
+
+  const onlyRunning = draw([task('r', { status: 'running' })])
+  check('a running card opens its detail by itself', cardsIn(onlyRunning)[0]?.props['data-expanded'] === 'true')
+
+  const mixed = draw([task('r', { status: 'running' }), task('p', { status: 'pending' })])
+  check(`only the running card is on screen (${cardsIn(mixed).length} vs 1)`, cardsIn(mixed).length === 1)
+  check('idle work folds into a named row', hasFold(mixed, 'panel.backlog'))
+
+  const idle = draw([task('p', { status: 'pending' })])
+  check(`idle work is the live list when nothing runs (${cardsIn(idle).length} vs 1)`, cardsIn(idle).length === 1)
+  check('no fold row when there is nothing to fold away from', !hasFold(idle, 'panel.backlog'))
+
+  console.log(`ok    ${'running focus'.padEnd(30)} running=1 idle=1 folded=${hasFold(mixed, 'panel.backlog')}`)
 }
 
 console.log(failures === 0 ? '\nRENDER: PASS' : `\nRENDER: FAIL (${failures})`)
