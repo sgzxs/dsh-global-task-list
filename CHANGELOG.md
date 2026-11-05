@@ -4,6 +4,20 @@ Notable changes per release, newest first. The DSH peer range is this package's
 compatibility contract: a `0.1.x` release does not install on a `0.2.x` runtime,
 and the runtime rejects it before pnpm runs.
 
+## [0.4.1] — 2026-11-05
+
+### Fixed
+
+- **The current step's turning ring was being clipped.** The ring is drawn 2px outside its marker, and the detail region clips to its own box (it needs that for the fold animation), so the marker sits flush against the clipping edge and the ring's leading edge was cut off. The flow now keeps 3px of room for it.
+
+### Changed
+
+- **A returning task's arrival is choreographed.** Instead of rising already open, the row opens a place for it (the slot grows from no height) while the card slides in from the right, and only then does its detail unfold — the component holds the detail shut for the length of the wake, so the sequence reads as arriving, then opening. The wake is 560ms.
+
+### Docs
+
+- The bundled skill now says what `description` is *not*: one or two sentences about what the task **is**, never a report. Findings, attempts and conclusions belong in `progress`, `steps` or `surface`. It carried the opposite advice ("含之前的发现"), which is what produced 250-character descriptions a reader has to wade through to learn what the task is doing.
+
 ## [0.4.0] — 2026-11-05
 
 ### Changed
@@ -262,6 +276,7 @@ Initial release: a cross-session global task library, a floating panel with
 status/delete/split controls, subagent job-status sync, and the generative-UI
 `surface` renderer.
 
+[0.4.1]: https://github.com/sgzxs/dsh-global-task-list/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/sgzxs/dsh-global-task-list/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/sgzxs/dsh-global-task-list/compare/v0.2.12...v0.3.0
 [0.2.12]: https://github.com/sgzxs/dsh-global-task-list/compare/v0.2.11...v0.2.12

@@ -472,22 +472,23 @@
 }
 
 /* ---- waking ----
-   A task that starts again — resumed out of the finished shelf, or started after
+   A task that starts again — resumed out of the finished fold, or started after
    sitting in the backlog — has to be *seen* arriving in the live list, or it just
-   appears there. One brand-coloured bloom and a short lift, on the same 760ms
-   beat as the component's timer (see WAKE_MS). Declared after the breathing rule
-   so it wins for the duration of the wake. */
+   appears there. It comes in from the right while its own row opens a place for
+   it (see `.slot[data-opening]`), then its detail unfolds once the card has
+   landed: the component holds the detail closed for the length of this animation
+   (see WAKE_MS). Declared after the breathing rule so it wins during the wake. */
 .card[data-waking='true'] {
-  animation: dsh-task-wake 760ms var(--ds-ease-in-out) both;
+  animation: dsh-task-wake 560ms var(--ds-ease-in-out) both;
 }
 
 .card[data-waking='true'] .dot {
-  animation: dsh-task-wake-dot 760ms var(--ds-ease-in-out) both;
+  animation: dsh-task-wake-dot 560ms var(--ds-ease-in-out) both;
 }
 
 @keyframes dsh-task-wake {
-  0% { opacity: 0.35; transform: translateY(6px) scale(0.99); }
-  30% {
+  0% { opacity: 0; transform: translateX(26px); }
+  55% {
     opacity: 1;
     transform: none;
     background: color-mix(in srgb, var(--task-status-running) 10%, var(--dsw-alias-settings-card-fill));
@@ -507,6 +508,18 @@
   0% { transform: scale(0.6); }
   35% { transform: scale(1.6); }
   100% { transform: scale(1); }
+}
+
+/* Opening a row's space. A card that arrives in the live list should make room for
+   itself rather than shove everything down in one frame: the slot grows from no
+   height, and the card then slides in from the right on top of that. Together they
+   read as "the list made a place for it". */
+.slot[data-opening='true'] {
+  animation: dsh-task-slot-open 560ms var(--ds-ease-in-out) both;
+}
+
+@keyframes dsh-task-slot-open {
+  from { grid-template-rows: 0fr; }
 }
 
 .taskTitle {
@@ -931,11 +944,14 @@
   gap: 8px;
 }
 
+/* The left padding is structural, not cosmetic: the current step's turning ring
+   sits 2px outside its marker, and the detail region clips to its own box for the
+   fold animation, so without this room the ring's leading edge is cut off. */
 .flow {
   display: flex;
   flex-direction: column;
   margin: 0;
-  padding: 2px 0 0;
+  padding: 2px 0 0 3px;
   list-style: none;
 }
 
@@ -1179,6 +1195,8 @@
   .card[data-finishing='true'] .dot,
   .card[data-finishing='true'] .dot::after,
   .card[data-waking='true'],
+  .card[data-waking='true'] .dot,
+  .slot[data-opening='true'],
   .groupToggle[data-fresh='true'],
   .groupSlot {
     animation: none;

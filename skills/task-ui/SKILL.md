@@ -72,7 +72,7 @@ whenToUse: "Task UI 模式：设计/管理/可视化任务，或创建/更新任
 
 任务跨 session 持久。**创建每个任务时（task_add），必须同时填 `description`、`progress` 和 `steps`，不允许只给 `title`**——否则下一个 session 无法理解这个任务是什么、做到哪了、接下来做什么：
 
-- `description`（**必填**）— 一句话说清这个任务要做什么
+- `description`（**必填**）— **一两句话说清这个任务要做什么，不写过程、不写结论**。它是「任务是什么」，不是工作报告：发现了什么、试了什么、结论是什么，属于 `progress`（一句话现状）、`steps`（流程节点）、`surface`（需要结构化展示时）或对话本身。
 - `progress`（**必填**）— `{ text, percent? }`，`text` 用一句话写"当前做到哪一步"，`percent` 可选（0-100）；新建未开始的任务用 `{ text: "尚未开始", percent: 0 }`
 - `steps`（**必填**）— 面板详情里**流程图**的数据：`[{ text, state }]` 有序数组，
   `state` 取 `done` / `current` / `next` / `todo`。面板用不同标框区分：
@@ -84,6 +84,9 @@ whenToUse: "Task UI 模式：设计/管理/可视化任务，或创建/更新任
 
 **反例（禁止）**：`task_add({ title: "做某事" })` —— 缺 description、progress 和 steps。
 正确做法是 `task_add({ title: "做某事", description: "具体要做什么", nextStep: "第一步做什么", progress: { text: "尚未开始", percent: 0 }, steps: [{ text: "第一步做什么", state: "current" }, { text: "第二步做什么", state: "next" }] })`。
+
+**反例（禁止）**：把 `description` 写成工作报告——例如「Phase 0/0.5/1 全部完成：C1 旋转等价三规模逐位等价（0.0）；C2 通过（差 0.0%）；关键发现：稠密摘要路由对稀疏标识符 recall@1 仅 8B=17.5%，多单元注入出现 recency 串扰……」。读者要读完两百字才知道**这个任务是什么**，而它真正的价值（当前状态、下一步）被埋没了。正确写法：`description: "验证本地 KV 记忆中间件的分阶段方案"`，把完成情况放进 `progress`、把发现放进 `steps` 的节点文字或 `surface`。
+**判断标准**：`description` 超过两句话，就说明你在往里倒过程记录。
 
 **什么时候该建任务（判据是"形状"，不是"长短"）**：**分析 / 调研 / 对比 / 实现 / 审查**某样东西，
 以及**用户自己把它叫作"任务"**的请求，**一律算多步，必须建**——哪怕它只需要一次回复就能给出结论。
@@ -126,7 +129,7 @@ whenToUse: "Task UI 模式：设计/管理/可视化任务，或创建/更新任
 
 1. `task_list()` —— 一行一个任务，带状态和 `next`，先做筛选；
 2. `task_get(id)` —— 对你**真正要动手**的那个任务读全量记录。里面按重要性排列：
-   - `description`：这个任务要做什么（含之前的发现，例如文件的真实格式、踩过的坑）
+   - `description`：这个任务要做什么（**保持一两句**。踩过的坑、文件真实格式这类发现属于 `steps` 节点或 `surface`，不要堆进描述里——描述一膨胀，接手的人反而找不到重点）
    - `progress`：当前做到哪一步（带 percent）
    - `steps`：完整流程，`[done]/[current]/[next]/[todo]` 标出已完成、正在做、接着做、还没做
    - `next`：下一步具体做什么
@@ -154,7 +157,7 @@ whenToUse: "Task UI 模式：设计/管理/可视化任务，或创建/更新任
 4. **在 spawn 子 agent 的 prompt 里明确告知它的任务 id**，并指示它：
    做完关键里程碑时调用 `task_update(任务id, { progress: { text: "...", percent: N }, nextStep: "下一步...", steps: [...] })`
    更新进度、下一步与流程图，完成时调用
-   `task_update(任务id, { status: "done", description: "补充完成说明", nextStep: "", steps: [把已有步骤全部标成 done] })`。
+   `task_update(任务id, { status: "done", description: "一句话结果（保留原来「要做什么」，只补结果，不要整段重写）", nextStep: "", steps: [把已有步骤全部标成 done] })`。
    （`task_*` 是全局工具，subagent 也能调用。）
 
    **收尾时必须清空 `nextStep`**——任务已经结束，"下一步"再留着任何内容都会误导下一个接手的人。

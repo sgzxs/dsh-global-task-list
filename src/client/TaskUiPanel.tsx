@@ -100,8 +100,8 @@ const FINISH_HOLD_MS = 620
 const ARCHIVE_RETREAT_MS = 380
 const ARCHIVE_FRESH_MS = 900
 
-/** How long a returning card's wake glow lasts (see `dsh-task-wake`). */
-const WAKE_MS = 760
+/** How long a returning card's wake lasts (see `dsh-task-wake`). */
+const WAKE_MS = 560
 
 /** Local timestamp for the detail view (minute precision is enough there). */
 function formatTime(ms: number): string {
@@ -725,6 +725,10 @@ export function TaskUiPanel({ t, useStore, actions, setStatus, requestDelete, as
   const isOpen = (task: TaskItem): boolean => {
     if (expandedIds.has(task.id)) return true
     if (collapsedIds.has(task.id)) return false
+    // A card that is still arriving keeps its detail closed for the length of the
+    // wake. Otherwise it would slide in already open; holding it shut lets the
+    // detail *unfold* once the card has landed, which is the choreography.
+    if (waking.has(task.id)) return false
     return task.status === 'running'
   }
 
@@ -814,6 +818,7 @@ export function TaskUiPanel({ t, useStore, actions, setStatus, requestDelete, as
                     key={task.id}
                     className={css.slot}
                     data-archiving={archiving.has(task.id) ? 'true' : undefined}
+                    data-opening={entering.has(task.id) || waking.has(task.id) ? 'true' : undefined}
                   >
                     <TaskRow
                       task={task}
