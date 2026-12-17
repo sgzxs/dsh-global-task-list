@@ -262,6 +262,41 @@ async function getTask(tasks: KvTable<string, TaskRecord>, id: string): Promise<
   return undefined
 }
 
+/**
+ * Store one task record, refusing anything that would not survive the domain's
+ * next load.
+ *
+ * `KvTable.put` does **not** validate: the domain parses every record only when
+ * it OPENS the table. So an invalid value used to be written happily and then
+ * take the whole `task_ui` domain down on the next open — not a theoretical
+ * risk. A single `steps[i].state: "pending"` (a TASK status where a step state
+ * belongs) made every `task_*` tool fail and returned HTTP 500 from
+ * `/task-ui/tasks` until the stored record was repaired by hand.
+ *
+ * Parsing here makes the write itself the boundary: a refusal is returned as
+ * text and nothing is stored, so the library stays loadable whatever a model
+ * supplies.
+ * @param tasks - the task table.
+ * @param id - the record key.
+ * @param record - the record to store.
+ * @returns a refusal message, or `undefined` once the record was written.
+ */
+async function putValidated(tasks: KvTable<string, TaskRecord>, id: string, record: TaskRecord): Promise<string | undefined> {
+  const parsed = TASK_SCHEMA.safeParse(record)
+  if (!parsed.success) {
+    const detail = parsed.error.issues
+      .map((issue) => `${issue.path.length > 0 ? issue.path.join('.') : '<record>'}: ${issue.message}`)
+      .join('; ')
+    return [
+      `refused to store this task: ${detail}`,
+      'Nothing was written, because a record the domain cannot parse takes the whole task library down on its next load.',
+      'A step\'s `state` is one of done|current|next|todo — `pending`/`running`/`blocked`/`failed` are TASK statuses, not step states. `percent` is 0-100, and `surface` is an object or null.',
+    ].join('\n')
+  }
+  await tasks.put(id, parsed.data)
+  return undefined
+}
+
 /** Shared text output contract for the task_* tools. */
 function textOutput(): {
   schema: {
@@ -1082,9 +1117,10 @@ export function apply(ctx: Context, config: Config): void {
       const id = crypto.randomUUID()
       const tasks = await tasksPromise
       // `progress`, `surface` and `steps` arrive as unvalidated JSON from the
-      // model; the durable zod boundary validates them on write, so the casts
-      // document that trusted schema seam.
-      await tasks.put(id, {
+      // model, and NOTHING downstream checks them: `put` stores whatever it is
+      // given and the domain only parses on open. So the casts below are not a
+      // trusted seam — `putValidated` is, and it refuses before the write.
+      const refused = await putValidated(tasks, id, {
         title: args.title,
         status: 'pending',
         description: args.description ?? '',
@@ -1098,6 +1134,7 @@ export function apply(ctx: Context, config: Config): void {
         createdAt: now,
         updatedAt: now,
       })
+      if (refused !== undefined) return { text: refused }
       const created = await getTask(tasks, id)
       return { text: `task added: ${id} — ${args.title}${created === undefined ? '' : creationNotes(created)}` }
     },
@@ -1146,7 +1183,8 @@ export function apply(ctx: Context, config: Config): void {
         createdAt: task.createdAt,
         updatedAt: Date.now(),
       }
-      await tasks.put(args.id, next)
+      const refused = await putValidated(tasks, args.id, next)
+      if (refused !== undefined) return { text: refused }
       return { text: `task updated: ${args.id}${completionNotes(next)}` }
     },
   }))

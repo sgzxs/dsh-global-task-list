@@ -28,12 +28,12 @@ Installing from **npm** is the recommended path — the package ships prebuilt `
 dsh plugin --profile web add dsh-global-task-list
 
 # GitHub (alternative: source + prepare build)
-dsh plugin --profile web add github:sgzxs/dsh-global-task-list#v0.2.0
+dsh plugin --profile web add github:sgzxs/dsh-global-task-list#v0.4.3
 ```
 
 The package declares `dsh.bundle`, so `dsh` adds it to the profile's `bundles` automatically. Requires a DSH installation with `@deepseek-ai/dsh-base` and the client surface (`dsh-web-app`) present.
 
-Use at least `0.2.0` for a `0.2.x` DSH runtime (the desktop app is `0.2.0-rc.2`): earlier releases declare `0.1.x`-only DSH peer ranges, and the runtime rejects them before pnpm runs, with `installation rejected: Plugin dsh-global-task-list@0.1.5 is incompatible with dsh 0.2.0-rc.2`. The desktop app additionally manages its profile itself — see [Installing on the desktop app](#installing-on-the-desktop-app).
+Use at least `0.4.3` for a DSH `0.3.0-rc.3` runtime (the desktop app is currently `0.3.0-rc.3`): releases up to `0.4.2` declare `0.2.x` peer ranges, and the runtime rejects them before pnpm runs. This release declares `engines.dsh` and admits the `0.3.x` line from `0.3.0-rc.3`; earlier DSH lines are no longer part of its compatibility contract. The desktop app additionally manages its profile itself — see [Installing on the desktop app](#installing-on-the-desktop-app).
 
 ### Which version did I actually get?
 
@@ -47,10 +47,10 @@ Two ways to see the truth:
 To make an update actually land, name the version explicitly — an exact version also lets the manager's registry plan move past a mirror that does not have it yet:
 
 ```sh
-dsh plugin --profile web add dsh-global-task-list@0.2.11
+dsh plugin --profile web add dsh-global-task-list@0.4.3
 ```
 
-And to keep receiving updates, depend on a **range** rather than an exact version: a profile pinned to `0.2.2` will keep installing `0.2.2` no matter what the marketplace shows.
+And to keep receiving updates, depend on a **range** rather than an exact version: a profile pinned to `0.4.2` will keep installing `0.4.2` no matter what the marketplace shows.
 
 ### GitHub install: allowBuilds
 
@@ -61,26 +61,26 @@ allowBuilds:
   dsh-global-task-list@git+https://github.com/sgzxs/dsh-global-task-list.git#<commit>: true
 ```
 
-Pin a tag (e.g. `#v0.2.0`) in the install command so the commit hash — and therefore the `allowBuilds` key — stays stable.
+Pin a tag (e.g. `#v0.4.3`) in the install command so the commit hash — and therefore the `allowBuilds` key — stays stable.
 
 ## Requirements
 
-- DeepSeek Harness (`@deepseek-ai/dsh`) at `0.1.2-alpha.2` or later: the client bundle imports `defineStore` from `@deepseek-ai/dsh-client-store`, a browser module-table entry that does not exist on earlier hosts (there the panel fails to load with `Failed to load plugins`). Verified against `0.1.5-rc.2` (CLI/web profiles) and `0.2.0-rc.2` (the DeepSeek Harness desktop app).
+- DeepSeek Harness (`@deepseek-ai/dsh`) on the `0.3.x` line from `0.3.0-rc.3`: this release's `engines.dsh` is `^0.3.0-rc.3`. Verified against `0.3.0-rc.3` (the DeepSeek Harness desktop app). The client bundle imports `defineStore` from `@deepseek-ai/dsh-client-store`, a browser module-table entry.
 - The Host half resolves `@deepseek-ai/dsh-tools`, `@deepseek-ai/dsh-llm`, `@deepseek-ai/dsh-storage-domain`, and `zod` from the profile's node_modules.
 - The client bundle is prebuilt (`lib/client.js`) and ships with the package; no build step runs at install time.
 
 ## DSH version compatibility
 
-The Host half is written against two DSH generations because the `jobs` service changed shape in 0.2:
+This release targets the DSH `0.3.x` line from `0.3.0-rc.3`: `engines.dsh` is
+`^0.3.0-rc.3`, and the DSH peer and pinned development dependency lines are the
+same. DSH checks that requirement at install time and again at profile
+composition.
 
-| Surface | 0.1.x | 0.2.x | This plugin |
-|---|---|---|---|
-| Job change feed | `ctx.jobs.onJobsChanged(listener)` (listener receives the owner Agent) | `ctx.jobs.events.subscribe({ owners: 'all' }, listener)` (each commit carries the job snapshot) | feature-detects `jobs.events.subscribe` first, falls back to `onJobsChanged`, and disables the bridge with a log line if neither exists |
-| `ctx.jobs.list(caller)` | `caller` is the owner **Agent** | `caller` is the owner's **session id** | only used on the 0.1.x path, which is the path that needs it |
-
-Everything else the plugin touches is unchanged between the two: `defineTool` / `tools.register`, `createUserMessage`, `defineDomain` / `domainTable` / `storageDomain.open`, `webServer.register({ kind, path, handler })`, `agents.list()` / `agent.followup` / `session.header.origin`, and the `domain/changed` event. The client half needs no version split at all — the browser platform module table (`react`, `react/jsx-runtime`, `react-dom`, `react-dom/client`, `@deepseek-ai/cordis`, `dsh-client-store`, `dsh-client-ui-slots`, `dsh-client-ui-primitives`, `dsh-client-ui-dockkit`) and the `conversation.input.dock` slot contract are identical in both.
-
-`peerDependencies` therefore admit both lines (`^0.1.5-rc.2 || ^0.2.0-rc.2`). DSH enforces every `@deepseek-ai/dsh*` peer range against the running runtime at install time and again at profile composition, so a range that excludes the running version blocks the plugin instead of degrading.
+Verified against DSH `0.3.0-rc.3` in the desktop profile: all six task tools
+register, the panel registers at `conversation.input.dock`, both HTTP routes
+answer, and the job bridge subscribes to `jobs.events`. The Host half still
+feature-detects the older jobs service shape at runtime, but this release does
+not claim or test support for DSH `0.1.x`/`0.2.x`.
 
 ### Installing on the desktop app
 
@@ -102,7 +102,7 @@ Profiles reload their configuration by default (`dsh-hmr`), so a running desktop
 npm install
 npm run build:host    # tsdown bundles src/index.ts → lib/index.js
 npm run build:client  # tsdown bundles src/client → lib/client.js
-npm run typecheck     # tsc --noEmit, against the real DSH 0.2.0-rc.2 types
+npm run typecheck     # tsc --noEmit, against the real DSH 0.3.0-rc.3 types
 npm test              # builds, then typecheck + smoke + render + CSS-classes
 npm run sync web      # copy the build into a profile's node_modules (dev helper)
 ```

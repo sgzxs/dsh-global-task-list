@@ -1,8 +1,25 @@
 # Changelog
 
-Notable changes per release, newest first. The DSH peer range is this package's
-compatibility contract: a `0.1.x` release does not install on a `0.2.x` runtime,
-and the runtime rejects it before pnpm runs.
+Notable changes per release, newest first. `engines.dsh` (and the matching DSH
+peer range) is this package's compatibility contract: the runtime rejects a
+release whose declared line excludes it before pnpm runs.
+
+## [0.4.3] — 2026-12-17
+
+### Changed
+
+- **DSH 0.3.0-rc.3 support.** Add `engines.dsh: "^0.3.0-rc.3"`, move the DSH peer
+  and development dependency lines to `0.3.0-rc.3`, and rebuild both halves
+  against those packages. The task panel, six task tools, HTTP routes, SSE
+  refresh and subagent job bridge were re-verified on the desktop profile.
+
+### Fixed
+
+- **Validate a task before writing it.** `task_add` and `task_update` now parse
+  the complete record before `KvTable.put`; a malformed value such as a step
+  state of `pending` or a `percent` above 100 is refused with a useful message
+  and nothing is stored, so it cannot make the whole `task_ui` domain fail to
+  load on the next open.
 
 ## [0.4.2] — 2026-11-05
 

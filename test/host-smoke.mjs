@@ -203,6 +203,50 @@ check('task_get reports a missing id softly', (await byName.task_get.execute({ i
 await byName.task_delete.execute({ id })
 check('task_delete removes it', rows.size === 0)
 
+// ---- the write boundary refuses a record the domain could not reload ----
+// `KvTable.put` does not validate: the domain parses records only when it OPENS
+// the table. So an invalid value used to be written happily and then took the
+// whole `task_ui` domain down on the next open — one `steps[i].state: "pending"`
+// (a TASK status where a step state belongs) returned HTTP 500 from
+// `/task-ui/tasks` and failed every `task_*` tool until the stored record was
+// repaired by hand. The tool boundary is now the seam that keeps it from
+// landing, so assert both that it refuses and that a refusal changes nothing.
+const rowsBeforeRefusals = rows.size
+const refusedAdd = await byName.task_add.execute({
+  title: 'bad step state',
+  progress: { text: 'where it stands', percent: 10 },
+  steps: [{ text: 'a step', state: 'pending' }],
+})
+console.log('--- refused create ---')
+console.log(refusedAdd.text)
+check('a bad step state is refused', refusedAdd.text.startsWith('refused to store this task'))
+check('the refusal names the offending field', refusedAdd.text.includes('steps.0.state'))
+check('the refusal teaches step states vs task statuses', refusedAdd.text.includes('done|current|next|todo'))
+check('a refused create writes nothing', rows.size === rowsBeforeRefusals)
+
+const keep = await byName.task_add.execute({ title: 'keep me', steps: [{ text: 'a step', state: 'todo' }] })
+const keepId = keep.text.split(': ')[1].split(' ')[0]
+const keptSteps = JSON.stringify(rows.get(keepId)?.steps)
+const refusedUpdate = await byName.task_update.execute({ id: keepId, steps: [{ text: 'a step', state: 'blocked' }] })
+check('a bad step state is refused on update too', refusedUpdate.text.startsWith('refused to store this task'))
+check('a refused update leaves the stored record untouched', JSON.stringify(rows.get(keepId)?.steps) === keptSteps)
+const refusedPercent = await byName.task_update.execute({ id: keepId, progress: { text: 'x', percent: 140 } })
+check('an out-of-range percent is refused', refusedPercent.text.startsWith('refused to store this task'))
+// The declared parameter schema already pins `surface` to an object, so the arg
+// layer rejects that one before the tool body runs. `steps` and `progress` stay
+// open objects there — which is exactly how `state: "pending"` reached the store —
+// so their insides are the write boundary's job.
+const surfaceRejected = await (async () => {
+  try {
+    await byName.task_update.execute({ id: keepId, surface: 'a string' })
+    return false
+  } catch (error) {
+    return error?.code === 'INVALID_ARGS'
+  }
+})()
+check('a non-object surface is rejected before the write', surfaceRejected)
+await byName.task_delete.execute({ id: keepId })
+
 // ---- just-in-time notes ----
 // These are derived from the resulting record, not restated from the guidance,
 // so they must stay silent when the record is right and name the specific gap
